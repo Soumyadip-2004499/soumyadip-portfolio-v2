@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Cpu,
   ExternalLink,
   FileText,
   Mail,
@@ -15,6 +16,7 @@ import {
 import { GitHubIcon } from './BrandIcons';
 import type { ProjectItem } from '../data/projects';
 import type { VaultItem } from '../data/certifications';
+import type { TechItem } from '../data/stack';
 import { profile } from '../data/profile';
 import { ProjectCoverArt } from './ProjectCoverArt';
 import { sfx } from '../utils/sfx';
@@ -471,6 +473,87 @@ export const VaultModal: React.FC<{
           </div>
         </div>
       )}
+    </CrtDialog>
+  );
+};
+
+/* ================= Tech Stack Modal ================= */
+export const StackModal: React.FC<{
+  item: TechItem;
+  onClose: () => void;
+  onOpenProjectByName: (name: string) => void;
+}> = ({ item, onClose, onOpenProjectByName }) => {
+  return (
+    <CrtDialog onClose={onClose} maxWidth="max-w-lg">
+      <div
+        className="flex items-center justify-between border-b px-5 py-3"
+        style={{ borderColor: 'var(--crt-border)' }}
+      >
+        <span
+          className="font-mono-hud text-[10px] font-semibold"
+          style={{ color: item.accent }}
+        >
+          {item.group} // {item.code}
+        </span>
+        <button
+          onClick={() => {
+            sfx.tap();
+            onClose();
+          }}
+          className="font-mono-hud inline-flex cursor-pointer items-center gap-1 rounded-[4px] border px-2.5 py-1 text-[9.5px] text-[var(--phosphor-muted)] hover:text-[var(--phosphor)]"
+          style={{ borderColor: 'var(--crt-border)' }}
+        >
+          <span>CLOSE</span>
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+      <div className="h-[4px] w-full shrink-0" style={{ background: item.accent }} />
+
+      <div className="p-5 sm:p-6">
+        <div className="flex items-center gap-3">
+          <span
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[8px] border"
+            style={{ background: 'var(--crt-recess)', borderColor: item.accent }}
+          >
+            <Cpu className="h-5 w-5" style={{ color: item.accent }} />
+          </span>
+          <div>
+            <div className="font-mono-hud text-[9px] text-[var(--phosphor-muted)]">
+              TIER // {item.level}
+            </div>
+            <h2 className="font-editorial text-[32px] leading-none text-[var(--phosphor)] sm:text-[36px]">
+              {item.name}
+            </h2>
+          </div>
+        </div>
+
+        <p className="mt-4 font-mono-raw text-[12px] leading-relaxed text-[var(--phosphor-soft)]">
+          {item.summary}
+        </p>
+
+        <div className="mt-5">
+          <div className="font-mono-hud mb-2 text-[9px] text-[var(--accent)]">
+            [USED IN / APPLIED TO]
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {item.usedIn.map((label) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => {
+                  sfx.tap();
+                  onOpenProjectByName(label);
+                }}
+                className="font-mono-hud inline-flex cursor-pointer items-center gap-1 rounded-[4px] border px-2.5 py-1 text-[9px] text-[var(--phosphor)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                style={{ background: 'var(--crt-recess)', borderColor: 'var(--crt-border)' }}
+              >
+                <span>{label}</span>
+                <ArrowUpRight className="h-2.5 w-2.5" />
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
     </CrtDialog>
   );
 };

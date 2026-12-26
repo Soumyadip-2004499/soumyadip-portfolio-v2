@@ -170,7 +170,7 @@ export const CertsGlobeView: React.FC<CertsGlobeViewProps> = ({ onSelectVaultIte
       rafId = requestAnimationFrame(draw);
     };
 
-    rafId = requestAnimationFrame(draw);
+    draw();
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
@@ -305,6 +305,7 @@ export const CertsGlobeView: React.FC<CertsGlobeViewProps> = ({ onSelectVaultIte
                 style={{
                   background: 'var(--pill-bg)',
                   borderColor: 'var(--crt-border)',
+                  opacity: 0,
                   willChange: 'transform, opacity',
                 }}
               >

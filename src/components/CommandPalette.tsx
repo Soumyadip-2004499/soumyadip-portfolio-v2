@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  Cpu,
   Disc3,
   FileText,
   Film,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { projects, type ProjectItem } from '../data/projects';
 import { vaultItems, type VaultItem } from '../data/certifications';
+import { stackItems, type TechItem } from '../data/stack';
 import { profile } from '../data/profile';
 import { useTheme } from '../context/ThemeContext';
 import { useMusic } from '../context/MusicContext';
@@ -31,9 +33,10 @@ export const CommandPalette: React.FC<{
   onClose: () => void;
   onNavigate: (tab: NavTab) => void;
   onSelectProject: (p: ProjectItem, idx: number) => void;
+  onSelectTech: (t: TechItem) => void;
   onSelectVault: (v: VaultItem) => void;
   onOpenEmail: () => void;
-}> = ({ onClose, onNavigate, onSelectProject, onSelectVault, onOpenEmail }) => {
+}> = ({ onClose, onNavigate, onSelectProject, onSelectTech, onSelectVault, onOpenEmail }) => {
   const [query, setQuery] = useState('');
   const { theme, toggleTheme } = useTheme();
   const { togglePlay, isPlaying } = useMusic();
@@ -65,6 +68,14 @@ export const CommandPalette: React.FC<{
         run: () => onNavigate('projects'),
       },
       {
+        id: 'nav-stack',
+        group: 'NAVIGATION',
+        label: 'Go to Tech Stack Globe',
+        sub: `${stackItems.length} skills & tools in 3D view`,
+        icon: <Cpu className="h-3.5 w-3.5" />,
+        run: () => onNavigate('stack'),
+      },
+      {
         id: 'nav-certs',
         group: 'NAVIGATION',
         label: 'Go to Certs & IEEE Globe',
@@ -76,7 +87,7 @@ export const CommandPalette: React.FC<{
         id: 'nav-music',
         group: 'NAVIGATION',
         label: 'Go to Music Turntable',
-        sub: '15 tracks + Lo-Fi Vinyl Synth',
+        sub: '11 full-length local tracks',
         icon: <Disc3 className="h-3.5 w-3.5" />,
         run: () => onNavigate('music'),
       },
@@ -126,6 +137,20 @@ export const CommandPalette: React.FC<{
       });
     });
 
+    stackItems.forEach((t) => {
+      base.push({
+        id: `stack-${t.id}`,
+        group: 'TECH STACK',
+        label: t.name,
+        sub: `${t.group} · ${t.level}`,
+        icon: <Cpu className="h-3.5 w-3.5" />,
+        run: () => {
+          onNavigate('stack');
+          onSelectTech(t);
+        },
+      });
+    });
+
     vaultItems.forEach((v) => {
       base.push({
         id: `vault-${v.id}`,
@@ -141,7 +166,7 @@ export const CommandPalette: React.FC<{
     });
 
     return base;
-  }, [theme, isPlaying, onNavigate, onSelectProject, onSelectVault, onOpenEmail, toggleTheme, togglePlay]);
+  }, [theme, isPlaying, onNavigate, onSelectProject, onSelectTech, onSelectVault, onOpenEmail, toggleTheme, togglePlay]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

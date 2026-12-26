@@ -15,8 +15,10 @@ export const CustomCursor: React.FC = () => {
     if (!isFine) return;
 
     const onMove = (e: PointerEvent) => {
-      mouseX.set(e.clientX + 16);
-      mouseY.set(e.clientY + 18);
+      const flipX = e.clientX > window.innerWidth - 165;
+      const flipY = e.clientY > window.innerHeight - 52;
+      mouseX.set(flipX ? e.clientX - 148 : e.clientX + 16);
+      mouseY.set(flipY ? e.clientY - 36 : e.clientY + 18);
       const target = (e.target as HTMLElement | null)?.closest?.('[data-cursor]') as HTMLElement | null;
       if (target) {
         const nextLabel = target.getAttribute('data-cursor');

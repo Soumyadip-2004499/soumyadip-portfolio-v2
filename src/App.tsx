@@ -11,12 +11,14 @@ import {
 } from 'lucide-react';
 import { ProfileView, type NavTab } from './components/ProfileView';
 import { ProjectsView } from './components/ProjectsView';
+import { StackGlobeView } from './components/StackGlobeView';
 import { CertsGlobeView } from './components/CertsGlobeView';
 import { MusicView } from './components/MusicView';
-import { EmailModal, ProjectModal, VaultModal } from './components/Modals';
+import { EmailModal, ProjectModal, StackModal, VaultModal } from './components/Modals';
 import { CommandPalette } from './components/CommandPalette';
 import { CustomCursor } from './components/CustomCursor';
 import { projects, type ProjectItem } from './data/projects';
+import type { TechItem } from './data/stack';
 import type { VaultItem } from './data/certifications';
 import { profile } from './data/profile';
 import { useTheme } from './context/ThemeContext';
@@ -62,6 +64,7 @@ function tabFromPath(): NavTab {
   if (typeof window === 'undefined') return 'profile';
   const path = window.location.pathname.replace(/\/+$/, '');
   if (path === '/projects') return 'projects';
+  if (path === '/stack' || path === '/skills') return 'stack';
   if (path === '/certs' || path === '/design') return 'certs';
   if (path === '/music') return 'music';
   return 'profile';
@@ -77,13 +80,14 @@ export default function App() {
 
   // Modals
   const [activeProjectIdx, setActiveProjectIdx] = useState<number | null>(null);
+  const [activeTechItem, setActiveTechItem] = useState<TechItem | null>(null);
   const [activeVaultItem, setActiveVaultItem] = useState<VaultItem | null>(null);
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailPrefill, setEmailPrefill] = useState<{ subject?: string; body?: string } | undefined>();
   const [cmdOpen, setCmdOpen] = useState(false);
 
   const { theme, toggleTheme } = useTheme();
-  const { currentTrack, isPlaying, togglePlay } = useMusic();
+  const { currentTrack, isPlaying, awaitingAutoplay, togglePlay } = useMusic();
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -172,6 +176,24 @@ export default function App() {
     setActiveProjectIdx(idx);
   }, []);
 
+  const handleOpenProjectByName = useCallback(
+    (name: string) => {
+      const needle = name.toLowerCase();
+      const idx = projects.findIndex(
+        (p) => p.title.toLowerCase() === needle || p.title.toLowerCase().includes(needle)
+      );
+      if (idx !== -1) {
+        setActiveTechItem(null);
+        navigate('projects');
+        setActiveProjectIdx(idx);
+      } else {
+        setActiveTechItem(null);
+        navigate('certs');
+      }
+    },
+    [navigate]
+  );
+
   const NavBtn: React.FC<{ id: NavTab; label: string }> = ({ id, label }) => {
     const active = tab === id;
     return (
@@ -232,14 +254,14 @@ export default function App() {
 
         {/* ===== HEADER ===== */}
         <header
-          className="relative z-30 grid grid-cols-3 items-center border-b px-3.5 py-2.5 sm:px-6 sm:py-3"
+          className="relative z-30 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3 py-2.5 sm:px-6 sm:py-3"
           style={{ borderColor: 'var(--crt-border)' }}
         >
           {/* Left Navigation */}
-          <div className="flex items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-2.5 sm:gap-5">
             <NavBtn id="profile" label="PROFILE" />
             <NavBtn id="projects" label="PROJECTS" />
-            <span className="font-mono-raw hidden text-[10px] tracking-[0.12em] text-[var(--phosphor-muted)] md:inline">
+            <span className="font-mono-raw hidden text-[10px] tracking-[0.12em] text-[var(--phosphor-muted)] lg:inline">
               {formatSessionTimer(sessionSec)}
             </span>
           </div>
@@ -260,7 +282,7 @@ export default function App() {
               >
                 S
               </span>
-              <span className="text-[12px] font-extrabold tracking-[0.12em] text-[var(--phosphor)] sm:text-[14px]">
+              <span className="text-[11px] font-extrabold tracking-[0.12em] text-[var(--phosphor)] sm:text-[14px]">
                 {profile.wordmark}
               </span>
             </div>
@@ -270,13 +292,14 @@ export default function App() {
           </button>
 
           {/* Right Navigation + Theme Ripple Toggle */}
-          <div className="flex items-center justify-end gap-2.5 sm:gap-4">
+          <div className="flex items-center justify-end gap-2 sm:gap-3.5 md:gap-4">
+            <NavBtn id="stack" label="STACK" />
             <NavBtn id="certs" label="CERTS" />
             <NavBtn id="music" label="MUSIC" />
             <button
               type="button"
               onClick={() => openEmail()}
-              className="font-mono-hud hidden cursor-pointer text-[10px] text-[var(--phosphor-muted)] transition-colors hover:text-[var(--accent)] md:inline"
+              className="font-mono-hud hidden cursor-pointer text-[10px] text-[var(--phosphor-muted)] transition-colors hover:text-[var(--accent)] lg:inline"
             >
               EMAIL
             </button>
@@ -316,6 +339,9 @@ export default function App() {
               )}
               {tab === 'projects' && (
                 <ProjectsView onSelectProject={handleSelectProject} />
+              )}
+              {tab === 'stack' && (
+                <StackGlobeView onSelectTech={setActiveTechItem} />
               )}
               {tab === 'certs' && (
                 <CertsGlobeView onSelectVaultItem={setActiveVaultItem} />
@@ -393,7 +419,11 @@ export default function App() {
                 <span className="wave-bar !h-2.5" style={{ animationDelay: '0.2s' }} />
                 <span className="wave-bar !h-2.5" style={{ animationDelay: '0.36s' }} />
               </div>
-              <span className="truncate">{currentTrack.title}</span>
+              <span className="truncate">
+                {awaitingAutoplay && !isPlaying
+                  ? `${currentTrack.title} · AUTO`
+                  : currentTrack.title}
+              </span>
             </button>
           </div>
         </footer>
@@ -436,6 +466,14 @@ export default function App() {
         />
       )}
 
+      {activeTechItem && (
+        <StackModal
+          item={activeTechItem}
+          onClose={() => setActiveTechItem(null)}
+          onOpenProjectByName={handleOpenProjectByName}
+        />
+      )}
+
       {activeVaultItem && (
         <VaultModal item={activeVaultItem} onClose={() => setActiveVaultItem(null)} />
       )}
@@ -453,6 +491,7 @@ export default function App() {
           onClose={() => setCmdOpen(false)}
           onNavigate={navigate}
           onSelectProject={handleSelectProject}
+          onSelectTech={setActiveTechItem}
           onSelectVault={setActiveVaultItem}
           onOpenEmail={() => openEmail()}
         />

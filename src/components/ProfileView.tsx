@@ -12,7 +12,7 @@ import { GitHubIcon, LinkedInIcon } from './BrandIcons';
 import { profile, type ProfileHighlight } from '../data/profile';
 import { sfx } from '../utils/sfx';
 
-export type NavTab = 'profile' | 'projects' | 'certs' | 'music';
+export type NavTab = 'profile' | 'projects' | 'stack' | 'certs' | 'music';
 
 interface ProfileViewProps {
   onNavigate: (tab: NavTab) => void;

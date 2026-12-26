@@ -1,9 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { DEFAULT_TRACK_INDEX, playlist, type MusicTrack } from '../data/music';
-import { lofiEngine } from '../utils/lofiEngine';
 import { sfx } from '../utils/sfx';
 
-export type AudioMode = 'preview' | 'lofi';
+const DEFAULT_VOLUME = 0.35; // Polite background arrival level (0..1)
 
 interface MusicContextValue {
   tracks: MusicTrack[];
@@ -11,22 +10,21 @@ interface MusicContextValue {
   currentTrack: MusicTrack;
   isPlaying: boolean;
   isLoading: boolean;
-  mode: AudioMode;
-  fallbackNotice: string | null;
+  awaitingAutoplay: boolean;
+  streamError: string | null;
   volume: number;
   elapsed: number;
   duration: number;
   drawerOpen: boolean;
-  crackleOn: boolean;
   togglePlay: () => void;
+  play: () => void;
+  pause: () => void;
   selectTrack: (index: number, autoPlay?: boolean) => void;
   nextTrack: () => void;
   prevTrack: () => void;
   setVolume: (v: number) => void;
   seek: (sec: number) => void;
-  setMode: (next: AudioMode) => void;
   setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  toggleCrackle: () => void;
 }
 
 const MusicContext = createContext<MusicContextValue | null>(null);
@@ -35,202 +33,276 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [currentIndex, setCurrentIndex] = useState(DEFAULT_TRACK_INDEX);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [mode, setModeState] = useState<AudioMode>('preview');
-  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
-  const [volume, setVolumeState] = useState(0.8);
+  const [awaitingAutoplay, setAwaitingAutoplay] = useState(true);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [volume, setVolumeState] = useState(DEFAULT_VOLUME);
   const [elapsed, setElapsed] = useState(0);
-  const [duration, setDuration] = useState(30);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [crackleOn, setCrackleOn] = useState(true);
+  const [duration, setDuration] = useState(0);
+  const [drawerOpen, setDrawerOpen] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true)
+  );
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const previewCacheRef = useRef<Record<number, string>>({});
-  const loadTimerRef = useRef<number | null>(null);
+  const fadeRafRef = useRef<number | null>(null);
+  const userPausedRef = useRef(false);
   const currentIndexRef = useRef(currentIndex);
-  const modeRef = useRef(mode);
   const isPlayingRef = useRef(isPlaying);
   const volumeRef = useRef(volume);
 
   currentIndexRef.current = currentIndex;
-  modeRef.current = mode;
   isPlayingRef.current = isPlaying;
   volumeRef.current = volume;
 
   const currentTrack = playlist[currentIndex];
 
-  const clearLoadTimer = useCallback(() => {
-    if (loadTimerRef.current !== null) {
-      window.clearTimeout(loadTimerRef.current);
-      loadTimerRef.current = null;
+  const cancelFade = useCallback(() => {
+    if (fadeRafRef.current !== null) {
+      cancelAnimationFrame(fadeRafRef.current);
+      fadeRafRef.current = null;
     }
   }, []);
 
-  const stopAll = useCallback(() => {
-    clearLoadTimer();
-    if (audioRef.current) {
-      audioRef.current.pause();
-    }
-    lofiEngine.pause();
-  }, [clearLoadTimer]);
+  const fadeAudioIn = useCallback(
+    (audio: HTMLAudioElement, targetVol: number, durationMs = 2400) => {
+      cancelFade();
+      const startVol = Math.min(0.02, targetVol);
+      audio.volume = startVol;
+      const startTime = performance.now();
 
-  const startLofi = useCallback(
-    (track: MusicTrack, resetClock: boolean) => {
-      clearLoadTimer();
-      if (audioRef.current) audioRef.current.pause();
-      lofiEngine.setVolume(volumeRef.current);
-      lofiEngine.play(track, resetClock);
-      setDuration(120);
-      setIsLoading(false);
-      setIsPlaying(true);
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startTime) / durationMs);
+        const eased = 1 - Math.pow(1 - t, 3);
+        audio.volume = startVol + (targetVol - startVol) * eased;
+        if (t < 1 && !audio.paused) {
+          fadeRafRef.current = requestAnimationFrame(step);
+        } else {
+          fadeRafRef.current = null;
+        }
+      };
+
+      fadeRafRef.current = requestAnimationFrame(step);
     },
-    [clearLoadTimer]
+    [cancelFade]
   );
 
-  const playPreviewTrack = useCallback(
-    async (track: MusicTrack, restart = false) => {
-      if (!audioRef.current) return;
-      clearLoadTimer();
-      lofiEngine.stop();
+  const loadAndPlay = useCallback(
+    async (
+      index: number,
+      opts?: { restart?: boolean; fadeIn?: boolean; isAutoplayAttempt?: boolean }
+    ) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      const track = playlist[index];
+      setStreamError(null);
       setIsLoading(true);
-      setFallbackNotice(null);
-
-      // Guardrail: never leave spinner stuck if network blocks stream
-      loadTimerRef.current = window.setTimeout(() => {
-        if (modeRef.current === 'preview') {
-          setFallbackNotice('Preview timed out — switched to Lo-Fi Vinyl Synth');
-          setModeState('lofi');
-          startLofi(track, restart);
-        }
-      }, 4500);
 
       try {
-        const url = previewCacheRef.current[track.trackId] || track.previewUrl;
-        const audio = audioRef.current;
-        if (restart || audio.src !== url) {
-          audio.src = url;
+        const absTarget = new URL(track.src, window.location.origin).href;
+        if (opts?.restart || audio.src !== absTarget) {
+          audio.src = track.src;
           audio.currentTime = 0;
+          setElapsed(0);
+          setDuration(0);
         }
-        audio.volume = volumeRef.current;
+        audio.volume = opts?.fadeIn ? Math.min(0.02, volumeRef.current) : volumeRef.current;
         await audio.play();
-        clearLoadTimer();
         setIsLoading(false);
         setIsPlaying(true);
-      } catch {
-        clearLoadTimer();
-        setFallbackNotice('Preview unavailable — playing Lo-Fi Vinyl Synth');
-        setModeState('lofi');
-        startLofi(track, restart);
+        setAwaitingAutoplay(false);
+        if (opts?.fadeIn) {
+          fadeAudioIn(audio, volumeRef.current, 900);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        const isNotAllowed = err instanceof DOMException && err.name === 'NotAllowedError';
+        if (opts?.isAutoplayAttempt && isNotAllowed) {
+          setIsLoading(false);
+          setIsPlaying(false);
+          setAwaitingAutoplay(true);
+          return;
+        }
+        setIsLoading(false);
+        setIsPlaying(false);
+        setStreamError(`Could not play "${track.title}"`);
       }
     },
-    [clearLoadTimer, startLofi]
+    [fadeAudioIn]
   );
 
-  // Create persistent HTMLAudioElement once (no crossOrigin so Apple CDN streams cleanly)
   useEffect(() => {
     const audio = new Audio();
-    audio.preload = 'none';
+    audio.preload = 'auto';
+    audio.autoplay = true;
     audio.volume = volumeRef.current;
     audioRef.current = audio;
 
-    const onPlaying = () => {
-      clearLoadTimer();
-      setIsLoading(false);
-      setIsPlaying(true);
+    const tryAutoplay = () => {
+      if (userPausedRef.current || !audio.paused) return;
+      loadAndPlay(currentIndexRef.current, {
+        restart: false,
+        fadeIn: true,
+        isAutoplayAttempt: true,
+      });
     };
 
-    const onTime = () => {
-      if (modeRef.current === 'preview') {
-        setElapsed(audio.currentTime || 0);
-        if (Number.isFinite(audio.duration) && audio.duration > 0) {
-          setDuration(audio.duration);
-        }
+    const onLoadedMeta = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
+      }
+    };
+
+    const onPlaying = () => {
+      setIsLoading(false);
+      setIsPlaying(true);
+      setAwaitingAutoplay(false);
+      setStreamError(null);
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
+      }
+    };
+
+    const onPause = () => {
+      setIsPlaying(false);
+      setIsLoading(false);
+    };
+
+    const onTimeUpdate = () => {
+      setElapsed(audio.currentTime || 0);
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
       }
     };
 
     const onEnded = () => {
-      if (modeRef.current === 'preview') {
-        const nextIdx = (currentIndexRef.current + 1) % playlist.length;
-        setCurrentIndex(nextIdx);
-        playPreviewTrack(playlist[nextIdx], true);
-      }
+      const nextIdx = (currentIndexRef.current + 1) % playlist.length;
+      setCurrentIndex(nextIdx);
+      loadAndPlay(nextIdx, { restart: true, fadeIn: true });
     };
 
     const onError = () => {
-      if ((isPlayingRef.current || loadTimerRef.current !== null) && modeRef.current === 'preview') {
-        clearLoadTimer();
-        setFallbackNotice('Stream unavailable — playing Lo-Fi Vinyl Synth');
-        setModeState('lofi');
-        startLofi(playlist[currentIndexRef.current], true);
+      if (audio.error) {
+        setIsLoading(false);
+        setIsPlaying(false);
+        setStreamError(`Audio file error for "${playlist[currentIndexRef.current].title}"`);
       }
     };
 
+    audio.addEventListener('loadedmetadata', onLoadedMeta);
+    audio.addEventListener('canplay', tryAutoplay, { once: true });
     audio.addEventListener('playing', onPlaying);
-    audio.addEventListener('timeupdate', onTime);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
+    // Preload full Co2 track immediately and attempt instant unmuted autoplay on mount
+    audio.src = playlist[DEFAULT_TRACK_INDEX].src;
+    tryAutoplay();
+
+    // Browser policy fallback: start Co2 on the very first activation gesture if blocked
+    const cleanupGestures = () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('mousedown', onFirstGesture);
+      window.removeEventListener('click', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+      window.removeEventListener('touchstart', onFirstGesture);
+      window.removeEventListener('touchend', onFirstGesture);
+    };
+
+    const onFirstGesture = () => {
+      if (userPausedRef.current || isPlayingRef.current) {
+        cleanupGestures();
+        return;
+      }
+      loadAndPlay(currentIndexRef.current, { restart: false, fadeIn: true });
+      cleanupGestures();
+    };
+
+    window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('mousedown', onFirstGesture, { passive: true });
+    window.addEventListener('click', onFirstGesture, { passive: true });
+    window.addEventListener('keydown', onFirstGesture, { passive: true });
+    window.addEventListener('touchstart', onFirstGesture, { passive: true });
+    window.addEventListener('touchend', onFirstGesture, { passive: true });
+
     return () => {
-      clearLoadTimer();
+      cleanupGestures();
+      cancelFade();
+      audio.removeEventListener('loadedmetadata', onLoadedMeta);
+      audio.removeEventListener('canplay', tryAutoplay);
       audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('timeupdate', onTime);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
       audio.pause();
-      lofiEngine.stop();
     };
-  }, [clearLoadTimer, playPreviewTrack, startLofi]);
+  }, [cancelFade, loadAndPlay]);
 
-  // Update elapsed timer smoothly while in Lo-Fi synth mode
-  useEffect(() => {
-    if (mode !== 'lofi' || !isPlaying) return;
-    const id = window.setInterval(() => {
-      setElapsed(lofiEngine.getElapsedSec());
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [mode, isPlaying]);
+  const setVolume = useCallback(
+    (v: number) => {
+      cancelFade();
+      const clamped = Math.max(0, Math.min(1, v));
+      setVolumeState(clamped);
+      if (audioRef.current) audioRef.current.volume = clamped;
+    },
+    [cancelFade]
+  );
 
-  const setVolume = useCallback((v: number) => {
-    const clamped = Math.max(0, Math.min(1, v));
-    setVolumeState(clamped);
-    if (audioRef.current) audioRef.current.volume = clamped;
-    lofiEngine.setVolume(clamped);
-  }, []);
+  const play = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    userPausedRef.current = false;
+    setAwaitingAutoplay(false);
+    if (audio.paused) {
+      loadAndPlay(currentIndexRef.current, { restart: false, fadeIn: elapsed < 0.25 });
+    }
+  }, [loadAndPlay, elapsed]);
+
+  const pause = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    userPausedRef.current = true;
+    setAwaitingAutoplay(false);
+    cancelFade();
+    audio.pause();
+    setIsPlaying(false);
+  }, [cancelFade]);
 
   const togglePlay = useCallback(() => {
     sfx.needleDrop();
     if (isPlayingRef.current) {
-      stopAll();
-      setIsPlaying(false);
-      setIsLoading(false);
+      pause();
       return;
     }
-    const track = playlist[currentIndexRef.current];
-    if (modeRef.current === 'lofi') {
-      startLofi(track, false);
-    } else {
-      playPreviewTrack(track, false);
-    }
-  }, [stopAll, startLofi, playPreviewTrack]);
+    play();
+  }, [play, pause]);
 
   const selectTrack = useCallback(
     (index: number, autoPlay = true) => {
+      sfx.needleDrop();
       const normalized = ((index % playlist.length) + playlist.length) % playlist.length;
       setCurrentIndex(normalized);
-      setElapsed(0);
-      sfx.needleDrop();
-      const track = playlist[normalized];
+      userPausedRef.current = !autoPlay;
+      setAwaitingAutoplay(false);
+      const audio = audioRef.current;
+      if (!audio) return;
+
       if (!autoPlay) {
-        stopAll();
+        cancelFade();
+        audio.pause();
+        audio.src = playlist[normalized].src;
+        audio.currentTime = 0;
+        setElapsed(0);
         setIsPlaying(false);
         return;
       }
-      if (modeRef.current === 'lofi') {
-        startLofi(track, true);
-      } else {
-        playPreviewTrack(track, true);
-      }
+
+      loadAndPlay(normalized, { restart: true, fadeIn: true });
     },
-    [stopAll, startLofi, playPreviewTrack]
+    [cancelFade, loadAndPlay]
   );
 
   const nextTrack = useCallback(() => {
@@ -242,45 +314,11 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [selectTrack]);
 
   const seek = useCallback((sec: number) => {
-    const target = Math.max(0, sec);
-    if (modeRef.current === 'lofi') {
-      lofiEngine.seek(target);
-      setElapsed(target);
-    } else if (audioRef.current && Number.isFinite(audioRef.current.duration)) {
-      const clamped = Math.min(target, audioRef.current.duration);
-      audioRef.current.currentTime = clamped;
-      setElapsed(clamped);
-    }
-  }, []);
-
-  const setMode = useCallback(
-    (next: AudioMode) => {
-      if (next === modeRef.current) return;
-      sfx.tap();
-      setModeState(next);
-      setFallbackNotice(null);
-      setElapsed(0);
-      const track = playlist[currentIndexRef.current];
-      if (next === 'lofi') {
-        setDuration(120);
-        if (isPlayingRef.current) startLofi(track, true);
-        else lofiEngine.seek(0);
-      } else {
-        lofiEngine.stop();
-        setDuration(30);
-        if (isPlayingRef.current) playPreviewTrack(track, true);
-      }
-    },
-    [startLofi, playPreviewTrack]
-  );
-
-  const toggleCrackle = useCallback(() => {
-    sfx.tap();
-    setCrackleOn((prev) => {
-      const next = !prev;
-      lofiEngine.setCrackle(next);
-      return next;
-    });
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration)) return;
+    const clamped = Math.max(0, Math.min(sec, audio.duration));
+    audio.currentTime = clamped;
+    setElapsed(clamped);
   }, []);
 
   return (
@@ -291,22 +329,21 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         currentTrack,
         isPlaying,
         isLoading,
-        mode,
-        fallbackNotice,
+        awaitingAutoplay,
+        streamError,
         volume,
         elapsed,
         duration,
         drawerOpen,
-        crackleOn,
         togglePlay,
+        play,
+        pause,
         selectTrack,
         nextTrack,
         prevTrack,
         setVolume,
         seek,
-        setMode,
         setDrawerOpen,
-        toggleCrackle,
       }}
     >
       {children}

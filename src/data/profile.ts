@@ -36,8 +36,8 @@ export const profile = {
   metrics: [
     { value: '7×', label: 'CERTIFIED' },
     { value: 'IEEE', label: 'PUBLISHED' },
-    { value: '0.93', label: 'PEAK R²' },
-    { value: '60+', label: 'MENTORED' },
+    { value: 'AWS', label: 'CLOUD ARCHITECT' },
+    { value: '60+', label: 'STUDENTS MENTORED' },
   ],
   experienceAndBuilds: [
     {
@@ -62,15 +62,14 @@ export const profile = {
       link: 'https://ieeexplore.ieee.org/document/11604691',
     },
     {
-      id: 'exp-nextlearning',
-      label: 'NEXTLEARNING (CITI HACKATHON)',
-      meta: '2026',
-      cardKicker: 'FULL-STACK AI / VOICE HUD',
-      cardTitle: 'AI Learning-to-Livelihood Ecosystem',
+      id: 'exp-lead',
+      label: 'PROJECT & HACKATHON LEAD',
+      meta: '2024–NOW',
+      cardKicker: 'LEADERSHIP / SRM IST',
+      cardTitle: 'Technical Project & Hackathon Lead',
       cardDesc:
-        'Multilingual, voice-first career navigation & government-scheme tracker for rural students powered by Next.js 16, Google Gemini AI, Prisma & Supabase.',
+        'Leading student engineering teams at SRM IST Kattankulathur across full-stack AI platforms, cloud-native systems, distributed architectures, and rapid prototype delivery.',
       accent: '#10B981',
-      link: 'https://nextlearning-sc.vercel.app/',
     },
     {
       id: 'exp-ashram',
