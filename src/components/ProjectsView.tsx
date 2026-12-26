@@ -171,7 +171,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({ onSelectProject }) =
               onPointerDown={handlePointerDown}
               onPointerUp={handlePointerUp}
               data-cursor="[SCROLL / DRAG]"
-              className="relative flex h-[310px] w-full max-w-6xl select-none items-center justify-center overflow-visible sm:h-[345px]"
+              style={{ touchAction: 'pan-y' }}
+              className="relative flex h-[270px] w-full max-w-6xl select-none items-center justify-center overflow-visible sm:h-[345px]"
             >
               {filtered.map((proj, idx) => {
                 const offset = getOffset(idx);

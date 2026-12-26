@@ -141,6 +141,67 @@ export const MusicView: React.FC = () => {
     setVolume(volume + (e.deltaY < 0 ? 0.05 : -0.05));
   };
 
+  // Mobile horizontal touch/pointer drag state (STRICTLY for < lg mobile carousel)
+  const [mobileDragX, setMobileDragX] = useState(0);
+  const [showMobileQueueList, setShowMobileQueueList] = useState(false);
+  const lastMobileDragEndRef = useRef(0);
+  const mobileDragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    moved: boolean;
+    lastX: number;
+  } | null>(null);
+
+  const onMobilePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    mobileDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      moved: false,
+      lastX: e.clientX,
+    };
+    setMobileDragX(0);
+  };
+
+  const onMobilePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = mobileDragRef.current;
+    if (!d || !d.active || e.pointerId !== d.pointerId) return;
+    const dx = e.clientX - d.startX;
+    d.lastX = e.clientX;
+    if (Math.abs(dx) > 6) d.moved = true;
+    // Gentle resistance when dragging far past one slot
+    setMobileDragX(Math.max(-140, Math.min(140, dx)));
+  };
+
+  const onMobilePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = mobileDragRef.current;
+    if (!d || !d.active || e.pointerId !== d.pointerId) return;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const dx = d.lastX - d.startX;
+    const wasDrag = d.moved;
+    mobileDragRef.current = null;
+    setMobileDragX(0);
+
+    if (wasDrag) {
+      lastMobileDragEndRef.current = performance.now();
+    }
+
+    if (wasDrag && Math.abs(dx) > 36) {
+      // Swipe left -> next song, swipe right -> prev song; AUTO-SWITCH & PLAY immediately!
+      const steps = Math.max(1, Math.round(Math.abs(dx) / 90));
+      const delta = dx < 0 ? steps : -steps;
+      const nextIdx = ((currentIndex + delta) % count + count) % count;
+      setWheelIdx(nextIdx);
+      selectTrack(nextIdx, true);
+    }
+  };
+
   // Dial rotation angle: -135deg (0%) -> +135deg (100%)
   const knobAngle = -135 + volume * 270;
   const pct = Math.round(volume * 100);
@@ -818,73 +879,222 @@ export const MusicView: React.FC = () => {
           )}
         </motion.div>
 
-        {/* ===== MOBILE / TABLET CIRCULAR RECORD CAROUSEL ===== */}
-        <div className="flex w-full max-w-[440px] flex-col items-center gap-3 pb-4 lg:hidden">
+        {/* ===== MOBILE / TABLET INTERACTIVE DRAGGABLE CIRCULAR CAROUSEL (< lg only; desktop unchanged) ===== */}
+        <div className="flex w-full max-w-[440px] flex-col items-center gap-2.5 pb-5 lg:hidden">
+          {/* Header Row with Quick Arrows & Expand Full Queue Toggle */}
           <div className="font-mono-hud flex w-full items-center justify-between px-2 text-[9px] text-[var(--phosphor-muted)]">
-            <span>SPIN QUEUE // {tracks.length} FULL TRACKS</span>
-            <span className="text-[var(--accent)]">
-              {String(wheelIdx + 1).padStart(2, '0')} / {String(count).padStart(2, '0')}
-            </span>
+            <button
+              type="button"
+              onClick={prevTrack}
+              aria-label="Previous song"
+              className="deck-btn flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--phosphor)]"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sfx.tap();
+                setShowMobileQueueList((v) => !v);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[8.5px] text-[var(--accent)]"
+              style={{ background: 'var(--crt-surface)', borderColor: 'var(--crt-border)' }}
+            >
+              <ListMusic className="h-3 w-3" />
+              <span>
+                {String(currentIndex + 1).padStart(2, '0')} / {String(count).padStart(2, '0')} ·{' '}
+                {showMobileQueueList ? 'HIDE LIST' : 'ALL SONGS'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={nextTrack}
+              aria-label="Next song"
+              className="deck-btn flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--phosphor)]"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
           </div>
 
+          {/* Swipeable / Draggable Circular Arc of Record Discs */}
           <div
+            onPointerDown={onMobilePointerDown}
+            onPointerMove={onMobilePointerMove}
+            onPointerUp={onMobilePointerUp}
+            onPointerCancel={onMobilePointerUp}
             onWheel={onArcWheel}
-            className="relative flex h-[142px] w-full items-center justify-center overflow-hidden"
+            style={{ touchAction: 'pan-y' }}
+            className="relative flex h-[108px] w-full cursor-grab select-none items-center justify-center overflow-hidden active:cursor-grabbing"
           >
+            {/* Subtle concave guide curve behind the discs */}
+            <svg
+              viewBox="0 0 380 110"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              aria-hidden="true"
+            >
+              <path
+                d="M 18 82 Q 190 12 362 82"
+                fill="none"
+                stroke="var(--crt-border)"
+                strokeDasharray="3 5"
+                strokeWidth="1"
+              />
+            </svg>
+
             {tracks.map((track, idx) => {
-              const diff = getOffset(idx);
-              const abs = Math.abs(diff);
-              if (abs > 2) return null;
-              const angle = diff * 0.42;
-              const x = Math.sin(angle) * 210;
-              const y = (1 - Math.cos(angle)) * 125;
-              const scale = abs === 0 ? 1 : abs === 1 ? 0.78 : 0.6;
-              const opacity = abs === 0 ? 1 : abs === 1 ? 0.65 : 0.25;
+              // Signed circular distance relative to currently PLAYING track (auto-switches on drag!)
+              let diff = idx - currentIndex;
+              if (diff > count / 2) diff -= count;
+              if (diff < -count / 2) diff += count;
+              // Continuous floating offset tracks finger drag smoothly in real time!
+              const dragShift = mobileDragX / 88;
+              const liveDiff = diff + dragShift;
+              const abs = Math.abs(liveDiff);
+              if (abs > 2.6) return null;
+
+              const angle = liveDiff * 0.44;
+              const x = Math.sin(angle) * 195;
+              const y = (1 - Math.cos(angle)) * 78 - 4;
+              const scale = Math.max(0.54, 1.02 - abs * 0.22);
+              const opacity = Math.max(0.18, 1 - abs * 0.34);
               const isActive = idx === currentIndex;
 
               return (
                 <motion.button
                   key={track.id}
                   type="button"
-                  onClick={() => {
-                    setWheelIdx(idx);
-                    selectTrack(idx, true);
+                  onClick={(e) => {
+                    // Ignore click synthesized immediately after a drag gesture
+                    if (performance.now() - lastMobileDragEndRef.current < 180) return;
+                    e.stopPropagation();
+                    if (isActive) {
+                      togglePlay();
+                    } else {
+                      setWheelIdx(idx);
+                      selectTrack(idx, true);
+                    }
                   }}
                   initial={false}
                   animate={{ x, y, scale, opacity }}
-                  transition={{ type: 'spring', stiffness: 280, damping: 28 }}
-                  style={{ zIndex: 20 - abs * 4 }}
-                  className="absolute flex cursor-pointer flex-col items-center gap-1.5"
+                  transition={
+                    mobileDragX !== 0
+                      ? { duration: 0.04, ease: 'linear' }
+                      : { type: 'spring', stiffness: 290, damping: 28 }
+                  }
+                  style={{ zIndex: Math.round(30 - abs * 8) }}
+                  className="absolute flex cursor-pointer items-center justify-center focus:outline-none"
+                  aria-label={isActive ? `${track.title} (now playing)` : `Play ${track.title}`}
                 >
                   <div
-                    className="relative h-16 w-16 overflow-hidden rounded-full border-2 shadow-xl"
+                    className="relative h-[70px] w-[70px] overflow-hidden rounded-full border-2 shadow-xl"
                     style={{
                       borderColor: isActive ? 'var(--accent)' : 'var(--crt-border)',
+                      boxShadow: isActive
+                        ? '0 8px 24px rgba(0,0,0,0.5), 0 0 0 2px var(--accent-soft)'
+                        : '0 6px 16px rgba(0,0,0,0.4)',
                     }}
                   >
                     <img
                       src={track.artworkUrl}
                       alt={track.title}
-                      className={`h-full w-full object-cover ${
+                      draggable={false}
+                      className={`pointer-events-none h-full w-full object-cover ${
                         isActive && isPlaying ? 'animate-slow-spin' : ''
                       }`}
                     />
-                    <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#0a0b0e]" />
+                    <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/25 bg-[#0a0b0e]" />
                   </div>
-                  {abs === 0 && (
-                    <div className="max-w-[180px] text-center">
-                      <div className="truncate text-[12px] font-semibold text-[var(--phosphor)]">
-                        {track.title}
-                      </div>
-                      <div className="font-mono-hud truncate text-[8px] text-[var(--accent)]">
-                        {isActive && isPlaying ? 'NOW PLAYING' : 'TAP TO PLAY'}
-                      </div>
-                    </div>
-                  )}
                 </motion.button>
               );
             })}
           </div>
+
+          {/* Active Song Title — Centered cleanly BELOW the middle disc of the circle */}
+          <div className="flex w-full max-w-[280px] flex-col items-center px-3 text-center">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={currentTrack.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="w-full"
+              >
+                <div className="truncate text-[14px] font-bold text-[var(--phosphor)]">
+                  {currentTrack.title}
+                </div>
+                <div className="font-mono-hud mt-0.5 truncate text-[8.5px] text-[var(--phosphor-muted)]">
+                  {currentTrack.artist}
+                </div>
+                <div className="font-mono-hud mt-1 text-[8px] font-semibold text-[var(--accent)]">
+                  {isPlaying ? 'NOW PLAYING · SWIPE TO SWITCH' : 'DRAG OR TAP TO SWITCH'}
+                </div>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          {/* Expandable Full 11-Song List so Mobile Users Can See & Tap Every Track */}
+          <AnimatePresence>
+            {showMobileQueueList && (
+              <motion.div
+                key="mobile-full-queue"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                className="w-full overflow-hidden"
+              >
+                <div
+                  className="mt-2 flex flex-col gap-1.5 rounded-[12px] border p-2"
+                  style={{ background: 'var(--crt-recess)', borderColor: 'var(--crt-border)' }}
+                >
+                  {tracks.map((track, idx) => {
+                    const active = idx === currentIndex;
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        onClick={() => {
+                          setWheelIdx(idx);
+                          selectTrack(idx, true);
+                        }}
+                        style={{
+                          background: active ? 'var(--accent-soft)' : 'var(--crt-surface)',
+                          borderColor: active ? 'var(--accent)' : 'var(--crt-border-subtle)',
+                        }}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-full border p-1 pr-3 text-left transition-colors"
+                      >
+                        <img
+                          src={track.artworkUrl}
+                          alt={track.title}
+                          loading="lazy"
+                          className={`h-9 w-9 shrink-0 rounded-full object-cover ${
+                            active && isPlaying ? 'animate-slow-spin' : ''
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[12px] font-semibold text-[var(--phosphor)]">
+                            {track.title}
+                          </div>
+                          <div className="font-mono-hud truncate text-[7.5px] text-[var(--phosphor-muted)]">
+                            {track.artist}
+                          </div>
+                        </div>
+                        <span
+                          className="font-mono-hud shrink-0 text-[8px] font-semibold"
+                          style={{ color: active ? 'var(--accent)' : 'var(--phosphor-muted)' }}
+                        >
+                          {active ? (isPlaying ? 'ACTIVE' : 'PAUSED') : 'PLAY'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 

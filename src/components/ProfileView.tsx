@@ -353,7 +353,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </ul>
             </div>
 
-            {/* Floating Tilted Inspection Card (Zero Layout Shift) */}
+            {/* Floating Tilted Inspection Card on desktop (sm+); clean inline card on narrow phones (< sm) */}
             <AnimatePresence mode="wait">
               {activeHighlight && (
                 <motion.div
@@ -362,7 +362,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   animate={{ opacity: 1, y: 0, rotate: -0.7, scale: 1 }}
                   exit={{ opacity: 0, y: 8, scale: 0.96 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                  className="pointer-events-none absolute -top-2 left-0 right-0 z-30 mx-auto max-w-md -translate-y-full rounded-[6px] border p-3.5 shadow-2xl backdrop-blur-md sm:left-auto sm:right-0 sm:-translate-y-[108%]"
+                  className="pointer-events-none z-30 w-full rounded-[6px] border p-3.5 shadow-2xl backdrop-blur-md sm:absolute sm:-top-2 sm:left-auto sm:right-0 sm:max-w-md sm:-translate-y-[108%]"
                   style={{
                     background: 'var(--pill-bg)',
                     borderColor: activeHighlight.accent,

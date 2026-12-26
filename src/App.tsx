@@ -17,6 +17,7 @@ import { MusicView } from './components/MusicView';
 import { EmailModal, ProjectModal, StackModal, VaultModal } from './components/Modals';
 import { CommandPalette } from './components/CommandPalette';
 import { CustomCursor } from './components/CustomCursor';
+import { HamburgerIcon, MobileMenu } from './components/MobileMenu';
 import { projects, type ProjectItem } from './data/projects';
 import type { TechItem } from './data/stack';
 import type { VaultItem } from './data/certifications';
@@ -85,6 +86,7 @@ export default function App() {
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailPrefill, setEmailPrefill] = useState<{ subject?: string; body?: string } | undefined>();
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const { theme, toggleTheme } = useTheme();
   const { currentTrack, isPlaying, awaitingAutoplay, togglePlay } = useMusic();
@@ -253,8 +255,72 @@ export default function App() {
         </button>
 
         {/* ===== HEADER ===== */}
+        {/* Mobile Header (< md): Theme Toggle left · SOUMYADIP dead center · 3-Bar Menu right */}
         <header
-          className="relative z-30 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3 py-2.5 sm:px-6 sm:py-3"
+          className="relative z-30 grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3.5 py-2.5 md:hidden"
+          style={{ borderColor: 'var(--crt-border)' }}
+        >
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={(e) => toggleTheme(e)}
+              aria-label="Toggle color theme"
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border text-[var(--phosphor)] transition-transform active:scale-95"
+              style={{
+                background: 'var(--crt-surface)',
+                borderColor: 'var(--crt-border-strong)',
+              }}
+            >
+              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('profile')}
+            className="flex cursor-pointer flex-col items-center justify-center focus:outline-none"
+          >
+            <div className="flex items-center gap-1.5">
+              <span
+                className="font-editorial flex h-5 w-5 items-center justify-center rounded-[4px] border text-[14px] italic leading-none"
+                style={{
+                  borderColor: 'var(--accent)',
+                  color: 'var(--accent)',
+                }}
+              >
+                S
+              </span>
+              <span className="text-[12.5px] font-extrabold tracking-[0.14em] text-[var(--phosphor)]">
+                {profile.wordmark}
+              </span>
+            </div>
+            <span className="font-mono-hud mt-0.5 text-[7.5px] text-[var(--phosphor-muted)]">
+              YEAR · {profile.year}
+            </span>
+          </button>
+
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                sfx.tap();
+                setMobileMenuOpen((v) => !v);
+              }}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="flex h-8 w-9 cursor-pointer items-center justify-center rounded-full border text-[var(--phosphor)] transition-colors active:scale-95"
+              style={{
+                background: 'var(--crt-surface)',
+                borderColor: mobileMenuOpen ? 'var(--accent)' : 'var(--crt-border-strong)',
+              }}
+            >
+              <HamburgerIcon isOpen={mobileMenuOpen} />
+            </button>
+          </div>
+        </header>
+
+        {/* Desktop Header (md+): Completely unchanged */}
+        <header
+          className="relative z-30 hidden grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-6 py-3 md:grid"
           style={{ borderColor: 'var(--crt-border)' }}
         >
           {/* Left Navigation */}
@@ -404,7 +470,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('music')}
-              className="font-mono-hud flex max-w-[180px] cursor-pointer items-center gap-2 rounded-[4px] border px-2.5 py-1 text-[9.5px] text-[var(--phosphor)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] sm:max-w-[260px]"
+              className="font-mono-hud flex max-w-[155px] cursor-pointer items-center gap-2 rounded-[4px] border px-2.5 py-1 text-[9.5px] text-[var(--phosphor)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] sm:max-w-[260px]"
               style={{
                 background: 'var(--crt-surface)',
                 borderColor: isPlaying ? 'var(--accent)' : 'var(--crt-border)',
@@ -421,7 +487,7 @@ export default function App() {
               </div>
               <span className="truncate">
                 {awaitingAutoplay && !isPlaying
-                  ? `${currentTrack.title} · AUTO`
+                  ? `${currentTrack.title} · TAP`
                   : currentTrack.title}
               </span>
             </button>
@@ -447,6 +513,16 @@ export default function App() {
           )}
         </AnimatePresence>
       </div>
+
+      {/* Mobile Expanding Framed Navigation Overlay */}
+      <MobileMenu
+        open={mobileMenuOpen}
+        activeTab={tab}
+        istTime={istTime}
+        onClose={() => setMobileMenuOpen(false)}
+        onNavigate={navigate}
+        onOpenEmail={() => openEmail()}
+      />
 
       {/* ===== MODALS & COMMAND PALETTE ===== */}
       {activeProjectIdx !== null && (
